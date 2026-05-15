@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Resume Match Result</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .gauge {
+      background: conic-gradient(from 0deg,
+          hsl(0, 100%, 50%) 0deg,
+          hsl(30, 100%, 50%) 30deg,
+          hsl(60, 100%, 50%) 60deg,
+          hsl(120, 100%, 50%) 120deg);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .gauge-inner {
+      background: white;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+    }
+  </style>
+</head>
+
+<body class="bg-gradient-to-br from-blue-50 to-purple-50 min-h-screen p-6 font-sans text-gray-800">
+  <div class="max-w-6xl mx-auto">
+    <!-- Header -->
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6">
+      <h1
+        class="text-4xl font-bold text-center bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-2">
+        📊 Advanced Resume Analysis</h1>
+      <p class="text-center text-gray-600">Comprehensive job-resume compatibility assessment</p>
+    </div>
+
+    <!-- Overall Compatibility Rating -->
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- Compatibility Card -->
+        <div class="text-center">
+          <h3 class="text-sm font-semibold text-gray-600 mb-2">Overall Match</h3>
+          <div class="w-32 h-32 mx-auto gauge mb-3" style="width: 120px; height: 120px; transform: rotate(-90deg);">
+            <div class="gauge-inner" style="width: 85%; height: 85%;">
+              <div class="text-center">
+                <div class="text-3xl font-bold text-blue-600">{{ avg_score }}%</div>
+                <div class="text-xs text-gray-500">compatibility</div>
+              </div>
+            </div>
+          </div>
+          <p class="text-xl font-bold text-{{ rating_color }}-600">{{ compatibility_rating }}</p>
+        </div>
+
+        <!-- Key Metrics -->
+        <div class="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-6">
+          <h3 class="text-sm font-semibold text-blue-900 mb-4">📈 Key Metrics</h3>
+          <div class="space-y-3">
+            <div>
+              <p class="text-xs text-blue-700 font-semibold">Semantic Match</p>
+              <div class="w-full bg-blue-200 rounded-full h-2 mt-1">
+                <div class="bg-blue-600 h-2 rounded-full" style="width: {{ match_score }}%"></div>
+              </div>
+              <p class="text-sm font-bold text-blue-900 mt-1">{{ match_score }}%</p>
+            </div>
+            <div>
+              <p class="text-xs text-blue-700 font-semibold">Skill Coverage</p>
+              <div class="w-full bg-blue-200 rounded-full h-2 mt-1">
+                <div class="bg-blue-600 h-2 rounded-full" style="width: {{ coverage_percentage }}%"></div>
+              </div>
+              <p class="text-sm font-bold text-blue-900 mt-1">{{ coverage_percentage }}%</p>
+            </div>
+            <div>
+              <p class="text-xs text-blue-700 font-semibold">Resume Completeness</p>
+              <div class="w-full bg-blue-200 rounded-full h-2 mt-1">
+                <div class="bg-blue-600 h-2 rounded-full" style="width: {{ completeness_score }}%"></div>
+              </div>
+              <p class="text-sm font-bold text-blue-900 mt-1">{{ completeness_score }}%</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Score Breakdown -->
+        <div class="bg-gradient-to-br from-amber-50 to-orange-100 rounded-lg p-6">
+          <h3 class="text-sm font-semibold text-orange-900 mb-4">🧮 Score Breakdown</h3>
+          <div class="space-y-3 text-sm">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-orange-800 font-medium">Jaccard Overlap</span>
+              <span class="font-bold text-orange-900">{{ jaccard_score }}%</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-orange-800 font-medium">TF-IDF Similarity</span>
+              <span class="font-bold text-orange-900">{{ tfidf_score }}%</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-orange-800 font-medium">Embedding Similarity</span>
+              <span class="font-bold text-orange-900">{{ embedding_score }}%</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-orange-800 font-medium">Hybrid Score</span>
+              <span class="font-bold text-orange-900">{{ hybrid_score }}%</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-orange-800 font-medium">Cross-Encoder Boost</span>
+              <span class="font-bold text-orange-900">{{ cross_encoder_score }}%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Experience & Level -->
+        <div class="bg-gradient-to-br from-purple-50 to-purple-100 rounded-lg p-6">
+          <h3 class="text-sm font-semibold text-purple-900 mb-4">👤 Candidate Profile</h3>
+          <div class="space-y-4">
+            <div>
+              <p class="text-xs text-purple-700 font-semibold">Experience Level</p>
+              <p class="text-lg font-bold text-purple-900 mt-2">{{ exp_level }}</p>
+            </div>
+            <div>
+              <p class="text-xs text-purple-700 font-semibold">Skills Identified</p>
+              <p class="text-3xl font-bold text-purple-600">{{ matched_skills | length }}</p>
+            </div>
+            <div>
+              <p class="text-xs text-purple-700 font-semibold">Missing Skills</p>
+              <p class="text-3xl font-bold text-purple-600">{{ missing_skills | length }}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Key Strengths -->
+    {% if key_strengths %}
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6 border-l-4 border-green-500">
+      <h2 class="text-2xl font-bold text-green-700 mb-4">💪 Key Strengths</h2>
+      <div class="flex flex-wrap gap-2">
+        {% for skill in key_strengths %}
+        <span class="bg-green-100 text-green-800 px-4 py-2 rounded-full text-sm font-semibold">✓ {{ skill }}</span>
+        {% endfor %}
+      </div>
+      <p class="text-gray-600 text-sm mt-3">These are important skills you have that match the job requirements.</p>
+    </div>
+    {% endif %}
+
+    <!-- Categorized Skills -->
+    {% if matched_skills_categorized %}
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6">
+      <h2 class="text-2xl font-bold text-blue-700 mb-6">🔧 Matched Skills by Category</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for category, skills in matched_skills_categorized.items() %}
+        <div class="bg-gradient-to-br from-blue-50 to-blue-100 rounded-lg p-4">
+          <h3 class="font-semibold text-blue-900 mb-3">{{ category }}</h3>
+          <div class="flex flex-wrap gap-2">
+            {% for skill in skills %}
+            <span class="bg-blue-200 text-blue-900 px-3 py-1 rounded text-sm">{{ skill }}</span>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Missing Skills -->
+    {% if missing_skills %}
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6 border-l-4 border-red-500">
+      <h2 class="text-2xl font-bold text-red-700 mb-4">⚠️ Top Missing Skills</h2>
+      <p class="text-gray-600 mb-4 text-sm">Consider adding these skills to your resume to increase your match score:
+      </p>
+      <div class="flex flex-wrap gap-2">
+        {% for skill in missing_skills %}
+        <span class="bg-red-100 text-red-800 px-4 py-2 rounded-full text-sm font-semibold">✗ {{ skill }}</span>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Improvement Suggestions -->
+    {% if suggestions %}
+    <div class="bg-white rounded-xl shadow-lg p-8 mb-6 border-l-4 border-yellow-500">
+      <h2 class="text-2xl font-bold text-yellow-700 mb-4">💡 Recommendations to Improve</h2>
+      <ul class="space-y-3">
+        {% for tip in suggestions %}
+        <li class="flex items-start">
+          <span class="mr-3 text-lg">{{ tip.split()[0] }}</span>
+          <span class="text-gray-700">{{ tip[tip.find(' ')+1:] }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <!-- Detailed Analysis -->
+    <div class="bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl shadow-lg p-8 mb-6">
+      <h2 class="text-2xl font-bold text-gray-800 mb-4">📋 Analysis Details</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+        <div>
+          <p class="font-semibold text-gray-700 mb-2">Scoring Method:</p>
+          <p class="text-gray-600">TF-IDF vector similarity for semantic matching</p>
+        </div>
+        <div>
+          <p class="font-semibold text-gray-700 mb-2">Skill Detection:</p>
+          <p class="text-gray-600">Rule-based keyword matching from a predefined skill database</p>
+        </div>
+        <div>
+          <p class="font-semibold text-gray-700 mb-2">Coverage Calculation:</p>
+          <p class="text-gray-600">Percentage of job requirement skills found in resume</p>
+        </div>
+        <div>
+          <p class="font-semibold text-gray-700 mb-2">Experience Assessment:</p>
+          <p class="text-gray-600">Based on keywords and skill diversity</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Button -->
+    <div class="text-center">
+      <a href="/"
+        class="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-8 py-3 rounded-lg hover:from-blue-700 hover:to-purple-700 transition transform hover:scale-105 font-semibold">
+        ← Analyze Another Resume
+      </a>
+    </div>
+  </div>
+</body>
+
+</html>

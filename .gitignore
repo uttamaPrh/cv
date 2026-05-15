@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+static/uploads/*
+create_test_resume.py
+preload_models.py
+*.lnk

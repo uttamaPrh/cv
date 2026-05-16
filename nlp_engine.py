@@ -1,41 +1,77 @@
 import re
 import datetime
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from collections import defaultdict
+from collections import Counter
+from math import sqrt
 import numpy as np
+
+try:
+    from utils import COMMON_SKILLS as UTILS_COMMON_SKILLS
+except Exception:
+    UTILS_COMMON_SKILLS = []
 
 # Lazy imports for heavy libraries
 _EMBED_MODEL = None
 _CROSS_ENCODER = None
 _NER_PIPE = None
+_EXECUTOR = ThreadPoolExecutor(max_workers=3)
+_EMBED_FUTURE = None
+_CROSS_ENCODER_FUTURE = None
+_NER_FUTURE = None
 
-def get_embed_model():
+def get_embed_model(timeout: float = 2.5):
     global _EMBED_MODEL
     if _EMBED_MODEL is None:
+        global _EMBED_FUTURE
+        if _EMBED_FUTURE is None:
+            def _load():
+                from sentence_transformers import SentenceTransformer
+                return SentenceTransformer('all-distilroberta-v1')
+
+            _EMBED_FUTURE = _EXECUTOR.submit(_load)
         try:
-            from sentence_transformers import SentenceTransformer
-        except Exception as e:
-            raise RuntimeError('sentence-transformers is required for embeddings') from e
-        _EMBED_MODEL = SentenceTransformer('all-distilroberta-v1')
+            _EMBED_MODEL = _EMBED_FUTURE.result(timeout=timeout)
+        except FuturesTimeoutError:
+            return None
+        except Exception:
+            return None
     return _EMBED_MODEL
 
-def get_cross_encoder():
+def get_cross_encoder(timeout: float = 2.5):
     global _CROSS_ENCODER
     if _CROSS_ENCODER is None:
+        global _CROSS_ENCODER_FUTURE
+        if _CROSS_ENCODER_FUTURE is None:
+            def _load():
+                from sentence_transformers import CrossEncoder
+                return CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')
+
+            _CROSS_ENCODER_FUTURE = _EXECUTOR.submit(_load)
         try:
-            from sentence_transformers import CrossEncoder
-        except Exception as e:
-            raise RuntimeError('sentence-transformers CrossEncoder required') from e
-        _CROSS_ENCODER = CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')
+            _CROSS_ENCODER = _CROSS_ENCODER_FUTURE.result(timeout=timeout)
+        except FuturesTimeoutError:
+            return None
+        except Exception:
+            return None
     return _CROSS_ENCODER
 
-def get_ner_pipeline(model_name='jjzha/jobbert-base-cased'):
+def get_ner_pipeline(model_name='jjzha/jobbert-base-cased', timeout: float = 2.5):
     global _NER_PIPE
     if _NER_PIPE is None:
+        global _NER_FUTURE
+        if _NER_FUTURE is None:
+            def _load():
+                from transformers import pipeline
+                return pipeline('token-classification', model=model_name, aggregation_strategy='simple')
+
+            _NER_FUTURE = _EXECUTOR.submit(_load)
         try:
-            from transformers import pipeline
-        except Exception as e:
-            raise RuntimeError('transformers is required for NER pipeline') from e
-        _NER_PIPE = pipeline('token-classification', model=model_name, aggregation_strategy='simple')
+            _NER_PIPE = _NER_FUTURE.result(timeout=timeout)
+        except FuturesTimeoutError:
+            return None
+        except Exception:
+            return None
     return _NER_PIPE
 
 # Simple abbreviation dictionary
@@ -45,6 +81,36 @@ ABBR = {
     'ci/cd': 'continuous integration and continuous deployment',
     'db': 'database'
 }
+
+SKILL_CANONICAL_MAP = {
+    'aws': 'amazon web services',
+    'ml': 'machine learning',
+    'ci/cd': 'continuous integration and continuous deployment',
+    'ci cd': 'continuous integration and continuous deployment',
+}
+
+SKILL_VOCAB = [
+    'python', 'javascript', 'java', 'c++', 'c#', 'go', 'rust', 'php', 'ruby', 'sql',
+    'flask', 'django', 'fastapi', 'express', 'spring', 'rails', 'laravel', 'asp.net',
+    'postgresql', 'mysql', 'sqlite', 'mongodb', 'redis', 'cassandra', 'dynamodb', 'oracle',
+    'html', 'css', 'react', 'vue', 'angular', 'tailwind', 'bootstrap',
+    'git', 'docker', 'kubernetes', 'jenkins', 'aws', 'amazon web services', 'azure', 'gcp', 'google cloud platform', 'ci/cd', 'continuous integration and continuous deployment',
+    'numpy', 'pandas', 'scipy', 'scikit-learn', 'sklearn', 'pytorch', 'tensorflow', 'keras', 'machine learning', 'ml', 'nlp', 'transformers', 'deep learning',
+    'rest', 'api', 'graphql', 'soap', 'http', 'websocket', 'agile', 'testing', 'linux', 'windows', 'unix',
+    'backend', 'frontend', 'devops', 'data analysis', 'data science', 'containerization', 'database', 'framework', 'architecture', 'analytics'
+]
+
+COMMON_SKILLS = sorted(set(UTILS_COMMON_SKILLS + SKILL_VOCAB))
+
+
+def canonicalize_skill(skill: str) -> str:
+    return SKILL_CANONICAL_MAP.get(skill.lower(), skill.lower())
+
+
+def _contains_skill(text: str, skill: str) -> bool:
+    escaped = re.escape(skill.lower())
+    pattern = rf'(?<![a-z0-9]){escaped}(?![a-z0-9])'
+    return re.search(pattern, text) is not None
 
 def normalize_text(text: str) -> str:
     if not text:
@@ -111,13 +177,12 @@ ONTOLOGY = {
     'postgresql': ['sql','database'],
 }
 
-COMMON_SKILLS = list(set([k for k in ONTOLOGY.keys()] + [p for vals in ONTOLOGY.values() for p in vals]))
-
 def expand_ontology(skills):
     expanded = set()
     for s in skills:
-        expanded.add(s)
-        for p in ONTOLOGY.get(s.lower(), []):
+        canonical = canonicalize_skill(s)
+        expanded.add(canonical)
+        for p in ONTOLOGY.get(canonical.lower(), []):
             expanded.add(p)
     return sorted(expanded)
 
@@ -127,8 +192,8 @@ def extract_skills_rule(text: str):
     lower = text.lower()
     found = set()
     for skill in COMMON_SKILLS:
-        if re.search(r'\b'+re.escape(skill)+r'\b', lower):
-            found.add(skill)
+        if _contains_skill(lower, skill):
+            found.add(canonicalize_skill(skill))
     return sorted(found)
 
 def ner_extract_with_experience(resume_text: str):
@@ -147,7 +212,7 @@ def ner_extract_with_experience(resume_text: str):
             for e in ents:
                 txt = (e.get('word') or e.get('text') or '').lower()
                 if txt:
-                    skills.append(txt)
+                    skills.append(canonicalize_skill(txt))
         except Exception:
             skills = []
 
@@ -183,11 +248,45 @@ def tfidf_similarity(a: str, b: str) -> float:
     if not a or not b:
         return 0.0
     try:
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        vec = TfidfVectorizer(stop_words='english')
-        mat = vec.fit_transform([a,b])
-        sim = (mat * mat.T).A
-        return float(sim[0,1])
+        tokens_a = re.findall(r"\b[a-z0-9+.#/-]{2,}\b", normalize_text(a))
+        tokens_b = re.findall(r"\b[a-z0-9+.#/-]{2,}\b", normalize_text(b))
+        if not tokens_a or not tokens_b:
+            return 0.0
+
+        stop_words = {
+            'the', 'and', 'for', 'with', 'from', 'that', 'this', 'you', 'your', 'are', 'was', 'were',
+            'have', 'has', 'had', 'will', 'can', 'able', 'into', 'onto', 'over', 'under', 'using', 'use'
+        }
+        filtered_a = [t for t in tokens_a if t not in stop_words]
+        filtered_b = [t for t in tokens_b if t not in stop_words]
+        if not filtered_a or not filtered_b:
+            return 0.0
+
+        combined = filtered_a + filtered_b
+        doc_freq = Counter(set(filtered_a))
+        doc_freq.update(set(filtered_b))
+        total_docs = 2
+
+        def build_vector(tokens):
+            counts = Counter(tokens)
+            vector = {}
+            for term, count in counts.items():
+                idf = 1.0 + (total_docs / (1 + doc_freq.get(term, 0)))
+                vector[term] = count * idf
+            return vector
+
+        vec_a = build_vector(filtered_a)
+        vec_b = build_vector(filtered_b)
+        if not vec_a or not vec_b:
+            return 0.0
+
+        common_terms = set(vec_a) & set(vec_b)
+        numerator = sum(vec_a[t] * vec_b[t] for t in common_terms)
+        denom_a = sqrt(sum(v * v for v in vec_a.values()))
+        denom_b = sqrt(sum(v * v for v in vec_b.values()))
+        if not denom_a or not denom_b:
+            return 0.0
+        return float(numerator / (denom_a * denom_b))
     except Exception:
         return 0.0
 
@@ -209,6 +308,8 @@ def embedding_similarity(a: str, b: str) -> float:
         return 0.0
     try:
         model = get_embed_model()
+        if model is None:
+            return 0.0
         emb = model.encode([a,b], convert_to_tensor=True)
         from sentence_transformers import util
         return float(util.cos_sim(emb[0], emb[1]).item())
@@ -220,6 +321,8 @@ def cross_encoder_rerank(pairs):
         return []
     try:
         ce = get_cross_encoder()
+        if ce is None:
+            return []
         inputs = [(q,c) for q,c in pairs]
         scores = ce.predict(inputs)
         return list(scores)
@@ -230,14 +333,13 @@ def keyword_stuffing_penalty(text: str, threshold=8.0) -> float:
     if not text:
         return 1.0
     try:
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        tf = TfidfVectorizer(stop_words='english')
-        mat = tf.fit_transform([text])
-        freqs = np.asarray(mat.sum(axis=0)).ravel()
-        if freqs.size == 0:
+        tokens = re.findall(r"\b[a-z0-9+.#/-]{2,}\b", normalize_text(text))
+        if not tokens:
             return 1.0
-        top = freqs.max()
-        avg = freqs.mean() + 1e-9
+        counts = Counter(tokens)
+        values = list(counts.values())
+        top = max(values)
+        avg = (sum(values) / len(values)) + 1e-9
         ratio = top/avg
         if ratio > threshold:
             penalty = max(0.2, 1.0 - (ratio - threshold) / ratio)
@@ -273,22 +375,32 @@ def score_breakdown(jd_text: str, resume_segment: str, weight_embed=0.7, weight_
 def calculate_resume_completeness(resume_text: str) -> int:
     if not resume_text:
         return 0
-    checks = {
-        'summary': ['summary','objective','about'],
-        'experience': ['experience','work','employment','projects'],
-        'education': ['education','degree','university','graduat'],
-        'skills': ['skills','technical'],
-        'contact': ['email','phone','linkedin','github']
-    }
     lower = resume_text.lower()
-    found = 0
-    for k, kws in checks.items():
-        if any(kw in lower for kw in kws):
-            found += 1
-    section_score = (found / len(checks)) * 40
+    section_aliases = {
+        'summary': ['summary', 'professional summary', 'profile', 'objective', 'about me', 'about'],
+        'experience': ['experience', 'work experience', 'employment', 'work history', 'projects'],
+        'education': ['education', 'degree', 'university', 'college', 'graduat', 'bachelor', 'master'],
+        'skills': ['skills', 'technical skills', 'core competencies', 'competencies'],
+    }
+
+    found_sections = 0
+    for aliases in section_aliases.values():
+        if any(alias in lower for alias in aliases):
+            found_sections += 1
+
+    email_hit = re.search(r'\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b', lower) is not None
+    phone_hit = re.search(r'(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}', lower) is not None
+    url_hit = any(token in lower for token in ['linkedin.com', 'github.com', 'portfolio', 'website'])
+    if email_hit or phone_hit or url_hit:
+        found_sections += 1
+
+    skill_hits = len(set(extract_skills_rule(resume_text)))
+
+    section_score = (found_sections / 5) * 50
+    skill_score = min(skill_hits, 10) * 2
     word_count = len(resume_text.split())
-    length_score = min((word_count / 300) * 30, 30)
+    length_score = min((word_count / 300) * 20, 20)
     bullets = resume_text.count('-') + resume_text.count('•') + resume_text.count('*')
-    format_score = min((bullets / 10) * 20, 20)
-    total = section_score + length_score + format_score
+    format_score = min((bullets / 10) * 10, 10)
+    total = section_score + skill_score + length_score + format_score
     return int(min(round(total), 100))

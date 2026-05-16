@@ -22,6 +22,16 @@ from nlp_engine import (
 UPLOAD_FOLDER = 'static/uploads'
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+GENERIC_SKILL_EXCLUSIONS = {
+    'backend', 'frontend', 'framework', 'architecture', 'design', 'development',
+    'developer', 'programming', 'coding', 'software', 'application', 'system',
+    'job', 'role', 'responsibility', 'experience', 'skills', 'technical', 'project'
+}
+
+
+def is_display_skill(skill: str) -> bool:
+    return skill not in GENERIC_SKILL_EXCLUSIONS
+
 app = Flask(__name__)
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 
@@ -29,7 +39,9 @@ def extract_text_pymupdf(pdf_path):
     text = ""
     doc = fitz.open(pdf_path)
     for page in doc:
-        text += page.get_text()
+        page_text = page.get_text()
+        if page_text:
+            text += page_text + "\n"
     doc.close()
     return text.strip()
 
@@ -54,29 +66,32 @@ def analyze():
     # Load document and segment
     doc = fitz.open(save_path)
     segments = segment_pdf_by_layout(doc)
+    raw_text = extract_text_pymupdf(save_path)
     # choose prioritized segments
     experience = segments.get('experience', '')
     skills_block = segments.get('skills', '')
     summary = segments.get('summary', '')
     body = segments.get('body', '')
-    resume_text = '\n'.join([summary, experience, skills_block, body]).strip()
+    structured_text = '\n'.join([summary, experience, skills_block, body]).strip()
+    analysis_text = raw_text or structured_text
+    resume_text = analysis_text
 
     # Normalize JD and identify requirement text (use full JD for now)
     jd_norm = normalize_text(job_desc)
 
     # Extract skills via rule-based + ontology
-    rule_skills = extract_skills_rule(experience + '\n' + skills_block + '\n' + summary)
+    rule_skills = extract_skills_rule(analysis_text)
     expanded = expand_ontology(rule_skills)
 
     # NER extraction and approximate experience mapping
-    ner_res = ner_extract_with_experience(experience + '\n' + skills_block + '\n' + body)
+    ner_res = ner_extract_with_experience(analysis_text)
     ner_skills = ner_res.get('entities', [])
     skill_experience = ner_res.get('skill_experience', {})
 
     merged_skills = sorted(set(expanded + ner_skills))
 
     # Hierarchical evaluation: evaluate JD vs Experience+Skills specifically
-    resume_for_eval = (experience + '\n' + skills_block).strip() or resume_text
+    resume_for_eval = analysis_text
 
     # Hybrid scoring
     base_score = hybrid_score(jd_norm, resume_for_eval, weight_embed=0.7, weight_tfidf=0.3)
@@ -101,14 +116,16 @@ def analyze():
     penalty = keyword_stuffing_penalty(resume_for_eval)
     final_score = max(0.0, combined_score * penalty)
 
-    # Coverage: fraction of JD skills from COMMON_SKILLS that appear in merged_skills
+    # Coverage: fraction of actionable JD skills that appear in the resume
     jd_skills = [s for s in COMMON_SKILLS if re.search(r'\b'+re.escape(s)+r'\b', jd_norm)]
-    matched_jd_skills = [s for s in merged_skills if s in jd_skills]
-    coverage_percentage = round((len(matched_jd_skills) / max(1, len(jd_skills))) * 100, 1) if jd_skills else 0.0
+    jd_display_skills = [s for s in jd_skills if is_display_skill(s)]
+    resume_display_skills = [s for s in merged_skills if is_display_skill(s)]
+    matched_jd_skills = [s for s in resume_display_skills if s in jd_display_skills]
+    coverage_percentage = round((len(matched_jd_skills) / max(1, len(jd_display_skills))) * 100, 1) if jd_display_skills else 0.0
 
     # Matched / missing lists
     matched_skills = sorted(matched_jd_skills)
-    missing_skills = sorted(set(jd_skills) - set(matched_skills))[:12]
+    missing_skills = sorted(set(jd_display_skills) - set(matched_skills))[:12]
 
     # Categorize matched skills
     matched_skills_categorized = categorize_skills(matched_skills)
@@ -117,10 +134,10 @@ def analyze():
     exp_level, exp_label = assess_experience_level(resume_text, matched_skills, len(matched_skills))
 
     # Resume completeness
-    completeness_score = calculate_resume_completeness(resume_text)
+    completeness_score = calculate_resume_completeness(analysis_text)
 
     # Key strengths
-    important_keywords = ["api", "rest", "database", "framework", "backend", "frontend", "devops", "testing", "design", "architecture"]
+    important_keywords = ["api", "rest", "database", "devops", "testing", "design", "architecture"]
     key_strengths = [s for s in matched_skills if any(imp in s or s in imp for imp in important_keywords)][:6]
 
     # Compatibility rating
